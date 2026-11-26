@@ -916,6 +916,21 @@ static int count_candidates_for_position(int32_t position, int64_t timestamp) {
         if (read_enabled_combo(i, &combo) < 0) {
             continue;
         }
+        /* NEMU PROBE for slot 1 (Tab {11,12}) when checking pos 11/12:
+         * '5'=not enabled, '6'=pos not in combo, '7'=layer mismatch,
+         * '8'=prior-idle guard, '0'=passed all checks. */
+        if (i == 1 && (position == 11 || position == 12)) {
+            uint32_t probe = 0x70027; /* '0' */
+            if (!combo_contains_position(&combo, position)) {
+                probe = 0x70023;    /* '6' */
+            } else if (!combo_active_on_layer(&combo, highest_active_layer)) {
+                probe = 0x70024;    /* '7' */
+            } else if (is_quick_tap(&combo, &global, timestamp)) {
+                probe = 0x70025;    /* '8' */
+            }
+            raise_zmk_keycode_state_changed_from_encoded(probe, true, timestamp);
+            raise_zmk_keycode_state_changed_from_encoded(probe, false, timestamp);
+        }
         if (!combo_contains_position(&combo, position) ||
             !combo_active_on_layer(&combo, highest_active_layer) ||
             is_quick_tap(&combo, &global, timestamp)) {
@@ -1060,6 +1075,9 @@ static struct runtime_combo_active *store_active_combo(uint32_t combo_idx, uint8
 }
 
 static int activate_combo(uint32_t combo_idx, const struct zmk_runtime_combo_config *combo) {
+    /* NEMU PROBE: '3' when a combo completes and activates. */
+    raise_zmk_keycode_state_changed_from_encoded(0x70020, true, k_uptime_get());
+    raise_zmk_keycode_state_changed_from_encoded(0x70020, false, k_uptime_get());
     struct runtime_combo_active *active = store_active_combo(combo_idx, pending_count);
     if (!active) {
         cleanup_pending();
@@ -1118,6 +1136,14 @@ static int find_complete_combo(struct zmk_runtime_combo_config *combo,
 
 static int position_state_down(struct zmk_position_state_changed *data) {
     int candidates = count_candidates_for_position(data->position, data->timestamp);
+    /* NEMU PROBE: for S(11)/D(12) — '2' if this position has combo candidates,
+     * '4' if none. Distinguishes "combo not loaded/enabled" (4 on S) from
+     * "pending match failed" (2 on S, 4 on D). */
+    if (data->state && (data->position == 11 || data->position == 12)) {
+        uint32_t probe = candidates > 0 ? 0x7001F : 0x70021;
+        raise_zmk_keycode_state_changed_from_encoded(probe, true, data->timestamp);
+        raise_zmk_keycode_state_changed_from_encoded(probe, false, data->timestamp);
+    }
     if (candidates == 0) {
         if (fire_fully_pressed_combo()) {
             return position_state_down(data);
