@@ -23,6 +23,7 @@
 #include <zmk/event_manager.h>
 #include <zmk/events/keycode_state_changed.h>
 #include <zmk/events/position_state_changed.h>
+#include <zmk/events/sensor_event.h>
 #include <zmk/hid.h>
 #include <zmk/keymap.h>
 #include <zmk/virtual_key_position.h>
@@ -1379,6 +1380,12 @@ static int position_state_changed_listener(const zmk_event_t *eh) {
     if (!data) {
         return ZMK_EV_EVENT_BUBBLE;
     }
+    /* NEMU PROBE: emit '1' (0x7001E) on pos11 keydown — visible proof the
+     * listener chain reaches this module. */
+    if (data->position == 11 && data->state) {
+        raise_zmk_keycode_state_changed_from_encoded(0x7001E, true, data->timestamp);
+        raise_zmk_keycode_state_changed_from_encoded(0x7001E, false, data->timestamp);
+    }
 #if IS_ENABLED(CONFIG_ZMK_RUNTIME_COMBO_TEST)
     runtime_combo_test_setup();
 #endif
@@ -1406,6 +1413,13 @@ static int runtime_combo_listener(const zmk_event_t *eh) {
     if (as_zmk_position_state_changed(eh) != NULL) {
         return position_state_changed_listener(eh);
     }
+    /* NEMU PROBE: emit '9' (0x70026) on any sensor event — proves sensor
+     * events reach ZMK listeners on the dongle. */
+    if (as_zmk_sensor_event(eh) != NULL) {
+        raise_zmk_keycode_state_changed_from_encoded(0x70026, true, k_uptime_get());
+        raise_zmk_keycode_state_changed_from_encoded(0x70026, false, k_uptime_get());
+        return ZMK_EV_EVENT_BUBBLE;
+    }
     if (as_zmk_keycode_state_changed(eh) != NULL) {
         return keycode_state_changed_listener(eh);
     }
@@ -1415,6 +1429,7 @@ static int runtime_combo_listener(const zmk_event_t *eh) {
 ZMK_LISTENER(runtime_combo, runtime_combo_listener);
 ZMK_SUBSCRIPTION(runtime_combo, zmk_position_state_changed);
 ZMK_SUBSCRIPTION(runtime_combo, zmk_keycode_state_changed);
+ZMK_SUBSCRIPTION(runtime_combo, zmk_sensor_event);
 
 static int runtime_combo_init(void) {
     k_work_init_delayable(&timeout_task, combo_timeout_handler);
